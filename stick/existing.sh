@@ -99,8 +99,8 @@ systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target 
 systemctl mask tmp.mount
 systemctl enable --now t3os-firewall.service
 # An OrbStack machine has no systemd-resolved, and then this service waits 2 minutes for DNS at
-# each start. First boot has its own wait for the internet.
-systemctl -q is-active systemd-resolved.service || systemctl disable systemd-networkd-wait-online.service
+# each start. Not disable: netplan enables it again. First boot has its own wait for the internet.
+systemctl -q is-active systemd-resolved.service || systemctl mask systemd-networkd-wait-online.service
 systemctl enable t3os-firstboot.service
 systemctl start --no-block t3os-firstboot.service
 echo "existing: first boot runs. Log: journalctl -fu t3os-firstboot"
