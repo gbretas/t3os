@@ -244,7 +244,7 @@ another kind of processor. Use the next section there.
 ## Use an Ubuntu that already runs
 
 `stick/existing.sh` sets up t3os on an Ubuntu 26.04 that already runs, on an Intel, AMD or
-ARM processor. There is no stick. It does not change the disks, the boot, the kernel, the
+ARM processor. We tested it only on ARM. There is no stick. It does not change the disks, the boot, the kernel, the
 network, SSH or the name of the machine. Use a **new** machine: agents get `sudo` without a
 password, and the [firewall](security.md#the-firewall) closes every port except SSH to the
 internet.
