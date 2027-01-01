@@ -111,7 +111,8 @@ Ultra) and two servers run versions from before 0.0.1.
 
 **Not tested:** laptops, older PCs, Intel Macs.
 
-**Does not work:** ARM processors.
+**ARM processors:** the USB stick does not work. t3os runs on an ARM Ubuntu that is there
+already, such as [an OrbStack machine on a Mac](docs/setup-by-hand.md#use-an-ubuntu-that-already-runs).
 
 - **t3os updates only with your yes.** An agent tells you about a new release and
   [updates the PC](docs/daily-use.md#updates) if you agree. The disk layout stays.

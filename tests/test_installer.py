@@ -522,6 +522,43 @@ wait $two
                 subprocess.run(["bash", "-c", console, "console", status], cwd=tmp, check=True)
                 self.assertIn(title, Path(tmp, "issue.d/t3os.issue").read_text())
 
+    def test_an_existing_system_keeps_its_kernel_boot_and_clock(self):
+        """existing.sh runs first boot on a system that is in use, also in a container that shares its kernel."""
+        text = (STICK / "root/usr/local/sbin/t3os-firstboot").read_text()
+        def part(start, end):
+            return start + text.split("\n" + start, 1)[1].split("\n" + end, 1)[0] + "\n"
+        script = "set -Eeuo pipefail\nuser=sam\n" + \
+            part("check_clock() {", "# Any HTTPS").replace("/usr/local/lib/t3os/clock.py", "clock.py") + \
+            part("packages() {", "# A PATH").replace("/usr/bin/fdfind /usr/local/bin/fd", "a b") + r"""
+for name in apt-get update-grub add_github_source ln timeout sysctl systemctl id; do eval "$name() { echo $name \$*; }"; done
+apt=(apt-get) unwanted_packages=(snapd) base_packages=(git) kernel_package=linux-image
+check_clock; packages
+""" + part("# Linux keeps new files", "current=repair_packages") + part("# No new kernel here", "systemctl reboot") + "systemctl reboot\n"
+        host = ("timeout", "update-grub", "purge", "full-upgrade", "linux-image", "sysctl", "reboot")
+        for existing in ("1", None):
+            with self.subTest(existing=existing):
+                result = subprocess.run(["bash", "-c", script], text=True, capture_output=True, env={
+                    "PATH": os.environ["PATH"]} | ({"T3OS_EXISTING": existing} if existing else {}))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("apt-get install git\n", result.stdout)
+                self.assertEqual([word for word in host if word in result.stdout], [] if existing else list(host))
+
+    def test_existing_sh_stops_on_a_wrong_machine_before_it_changes_anything(self):
+        commands = {"uname": "Linux", "id": "", "dpkg": "arm64", "getent": "user:x:1000:1000::/home/user:/bin/bash"}
+        for change, why in (({"uname": "Darwin"}, "not on your own computer"), ({}, "run it with sudo")):
+            with self.subTest(why=why), tempfile.TemporaryDirectory() as tmp:
+                for name in ("apt-get", "tar", "systemctl", "install", "touch", "tee"):
+                    Path(tmp, name).write_text(f"#!/bin/sh\ntouch {tmp}/changed\n")
+                for name, answer in (commands | change).items():
+                    Path(tmp, name).write_text(f"#!/bin/sh\necho '{answer}'\n")
+                for path in Path(tmp).iterdir():
+                    path.chmod(0o755)
+                result = subprocess.run(["bash", str(STICK / "existing.sh")], text=True, capture_output=True,
+                                        env={"PATH": f"{tmp}:{os.environ['PATH']}", "SUDO_USER": "user"})
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(why, result.stderr)
+                self.assertFalse(Path(tmp, "changed").exists())
+
     def test_the_ping_says_only_that_an_install_finished(self):
         text = (STICK / "root/usr/local/sbin/t3os-firstboot").read_text()
         ping = "count_install() {" + text.split("\ncount_install() {", 1)[1].split("\nEOF\n}\n", 1)[0] + "\nEOF\n}\n"
@@ -548,16 +585,20 @@ wait $two
 
 class DevToolsTests(unittest.TestCase):
     def test_a_tool_from_github_needs_a_release_tag(self):
-        tools = {  # its newest tag, the file of that release, and where the program is in it
-            "delta": ("0.1", "delta-0.1-x86_64-unknown-linux-musl.tar.gz", "delta-0.1-x86_64-unknown-linux-musl/delta"),
-            "lazygit": ("v0.2", "lazygit_0.2_Linux_x86_64.tar.gz", "lazygit"),
-            "fd": ("v0.3", "fd-v0.3-x86_64-unknown-linux-musl.tar.gz", "fd-v0.3-x86_64-unknown-linux-musl/fd"),
-            "rg": ("0.4", "ripgrep-0.4-x86_64-unknown-linux-musl.tar.gz", "ripgrep-0.4-x86_64-unknown-linux-musl/rg"),
-            "just": ("0.5", "just-0.5-x86_64-unknown-linux-musl.tar.gz", "just"),
-            "cloc": ("v0.6", "cloc-0.6.pl", None),
-            "hyperfine": ("v0.7", "hyperfine-v0.7-x86_64-unknown-linux-musl.tar.gz", "hyperfine-v0.7-x86_64-unknown-linux-musl/hyperfine")}
+        for cpu, libc, lazygit in (("x86_64", "musl", "x86_64"), ("aarch64", "gnu", "arm64")):
+            self.tools_from_github(cpu, {  # its newest tag, the file of that release, and where the program is in it
+                "delta": ("0.1", f"delta-0.1-{cpu}-unknown-linux-{libc}.tar.gz", f"delta-0.1-{cpu}-unknown-linux-{libc}/delta"),
+                "lazygit": ("v0.2", f"lazygit_0.2_Linux_{lazygit}.tar.gz", "lazygit"),
+                "fd": ("v0.3", f"fd-v0.3-{cpu}-unknown-linux-{libc}.tar.gz", f"fd-v0.3-{cpu}-unknown-linux-{libc}/fd"),
+                "rg": ("0.4", f"ripgrep-0.4-{cpu}-unknown-linux-{libc}.tar.gz", f"ripgrep-0.4-{cpu}-unknown-linux-{libc}/rg"),
+                "just": ("0.5", f"just-0.5-{cpu}-unknown-linux-musl.tar.gz", "just"),
+                "cloc": ("v0.6", "cloc-0.6.pl", None),
+                "hyperfine": ("v0.7", f"hyperfine-v0.7-{cpu}-unknown-linux-{libc}.tar.gz",
+                              f"hyperfine-v0.7-{cpu}-unknown-linux-{libc}/hyperfine")})
+
+    def tools_from_github(self, cpu, tools):
         stubs = dict.fromkeys("git gh tig jq btop tmux fnm ffmpeg yt-dlp tokei go bun vp pnpm opencode ccusage npx".split(), "") | {
-            "uname": '[ "$1" = -s ] && echo Linux || echo x86_64',
+            "uname": f'[ "$1" = -s ] && echo Linux || echo {cpu}',
             # A lookup answers $ANSWER with the project and its tag. A download is a real file.
             "curl": """for url; do :; done
                 case $url in
@@ -567,7 +608,7 @@ class DevToolsTests(unittest.TestCase):
                 echo "$url" >>"$HOME/downloads"; cp "$HOME/files/${url##*/}" $3"""}
         for status, answer, works in (("0", "https://github.com/%s/releases/tag/%s", True), ("0", "https://github.com/%s/releases", False),
                                       ("35", "", False), ("56", "https://github.com/%s/releases/tag/%s", False)):
-            with self.subTest(curl=status, answer=answer), tempfile.TemporaryDirectory() as tmp:
+            with self.subTest(cpu=cpu, curl=status, answer=answer), tempfile.TemporaryDirectory() as tmp:
                 for name, text in stubs.items():
                     Path(tmp, name).write_text(f"#!/bin/bash\n{text}\n")
                     Path(tmp, name).chmod(0o755)

@@ -238,5 +238,42 @@ We tested this with QEMU and KVM on Linux, also with the disk and CD drive that 
 uses by default. It also works in Hyper-V: Generation 2, static memory, an External virtual
 switch, and Secure Boot with the template `Microsoft UEFI Certificate Authority`. It also
 works in VMware ESXi 8: UEFI with Secure Boot off, PVSCSI disk, VMXNET3 network, and a SATA
-CD drive. We did not test VirtualBox. A Mac with Apple silicon does not work, because it has
-another kind of processor.
+CD drive. We did not test VirtualBox. This ISO does not work on a Mac with Apple silicon, because it has
+another kind of processor. Use the next section there.
+
+## Use an Ubuntu that already runs
+
+`stick/existing.sh` sets up t3os on an Ubuntu 26.04 that already runs, on an Intel, AMD or
+ARM processor. There is no stick. It does not change the disks, the boot, the kernel, the
+network, SSH or the name of the machine. Use a **new** machine: agents get `sudo` without a
+password, and the [firewall](security.md#the-firewall) closes every port except SSH to the
+internet.
+
+On a Mac with Apple silicon, [OrbStack](https://orbstack.dev) gives you such a machine.
+`--isolated` keeps the files of your Mac out of it:
+
+```sh
+orb create --isolated --isolate-network --cpus 6 --memory 8G --disk 64G -u agent ubuntu:resolute t3os
+ssh agent@t3os@orb
+```
+
+On that machine, get this repo and run the script. It takes about 5 minutes:
+
+```sh
+sudo apt-get update && sudo apt-get install -y git
+git clone <address of this repo> t3os && cd t3os
+sudo T3CODE_PORT=3873 stick/existing.sh
+```
+
+OrbStack forwards each port of the machine to your Mac. `T3CODE_PORT` keeps T3 Code away from
+port 3773, which T3 Code on your Mac uses. On another machine, leave it out.
+
+Then go back to your own computer. Set up the agent screens from a checkout there, sign in to
+the agents as in [step 6](#6-finish), and check the result:
+
+```sh
+stick/desktop.sh agent@t3os@orb
+ssh agent@t3os@orb 't3os-doctor'
+```
+
+[What we tested on ARM, and what does not work](arm64.md).

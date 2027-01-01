@@ -38,6 +38,9 @@ idle
 r 'w=~/.config/t3os/wallpaper.png
    if [[ ! -e /usr/local/lib/t3os/panel && $(magick identify -format %wx%h "$w" 2>/dev/null) == 1280x800 ]]; then
      mv "$w" "${w%.png}-old.png"; fi'
+# A container shares these kernel settings with its host and the host's other containers.
+sysctl=etc/sysctl.d/90-t3os.conf
+if r 'systemd-detect-virt -cq'; then sysctl=''; fi
 # Agent screen (Xvnc :99 plus openbox) and the desktop MCP server. The files
 # come from root/, so boxes built before the stick had them get them too.
 # chmod: tar keeps the modes of this checkout, which can be private (umask 077).
@@ -54,12 +57,12 @@ COPYFILE_DISABLE=1 tar -C "$here/root" -cf - \
   usr/local/sbin/t3os-desktop-setup usr/local/lib/t3os/packages.sh usr/local/bin/t3os etc/codex/hooks.json \
   usr/local/lib/t3os/desktop_mcp.py usr/local/lib/t3os/wait_button.py \
   usr/local/lib/t3os/agent-shell.sh etc/claude-code/managed-settings.json \
-  etc/t3os/AGENTS.md etc/tmpfiles.d/t3os-spaces.conf etc/sysctl.d/90-t3os.conf |
+  etc/t3os/AGENTS.md etc/tmpfiles.d/t3os-spaces.conf ${sysctl:+"$sysctl"} |
   r 'set -o pipefail; sudo tar -C / --no-same-owner -xvf - 2>/dev/null | (cd / && sudo xargs -d "\n" chmod u=rwX,go=rX)'
 r 'sudo tee /usr/local/bin/t3os-doctor >/dev/null && sudo chmod 755 /usr/local/bin/t3os-doctor' <"$here/../bin/t3os-doctor"
 r 'sudo /usr/local/sbin/t3os-desktop-setup --enable-services >/dev/null'
 # Sandboxes need unprivileged user namespaces (see 90-t3os.conf).
-r 'sudo sysctl --system >/dev/null'
+[[ -z $sysctl ]] || r 'sudo sysctl --system >/dev/null'
 # Again: an agent may have opened a screen during setup. Both restarts below
 # delete live screens.
 idle
